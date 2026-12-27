@@ -1,0 +1,3 @@
+{"audio_path": "clips/cardio_0001.wav", "transcript": "Patient is a 64-year-old male with paroxysmal atrial fibrillation on apixaban 5 mg BID.", "specialty": "cardiology", "speaker_id": "dr_01"}
+{"audio_path": "clips/ortho_0002.wav", "transcript": "MRI of the right knee demonstrates a full-thickness tear of the anterior cruciate ligament and medial meniscal tear.", "specialty": "orthopedics", "speaker_id": "dr_02"}
+{"audio_path": "clips/ed_0003.wav", "transcript": "Blood pressure 138/84, heart rate 92, SpO2 98% on room air. Start ceftriaxone 1 g IV.", "specialty": "emergency", "speaker_id": "dr_03"}

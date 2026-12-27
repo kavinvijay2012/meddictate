@@ -1,0 +1,38 @@
+[project]
+name = "meddictate"
+version = "0.1.0"
+description = "Local medical AI dictation server and Windows cursor-typing receiver for clinicians"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "websockets>=13.0",
+    "faster-whisper>=1.1.0",
+    "numpy>=1.26.0",
+    "qrcode[pil]>=8.0",
+    "pillow>=10.4.0",
+    "pydantic>=2.9.0",
+    "pystray>=0.19.5",
+    "cryptography>=43.0.0",
+    "sherpa-onnx>=1.10.0",
+    "onnx-asr>=0.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.27.0",
+]
+build = [
+    "pyinstaller>=6.10.0",
+]
+
+[project.scripts]
+meddictate = "meddictate.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/meddictate"]
