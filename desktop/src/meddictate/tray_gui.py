@@ -16,8 +16,11 @@ from typing import Callable
 import pystray
 from PIL import Image, ImageDraw, ImageTk
 
+from . import preferences
 from .config import AVAILABLE_MODELS, SPECIALTY_PROMPTS, Settings
+from .note_cleanup import DOWNLOAD_SIZE, NoteCleaner, ensure_model, model_folder
 from .pairing import PairingSession
+from .review_window import ReviewWindow
 from .server import DictationServer
 
 
@@ -48,16 +51,18 @@ class MedDictateTrayApp:
         self.pairing = pairing
         self.server = server
         self.on_quit = on_quit
+        self._note = ""  # dictated text, kept in memory only until the log is cleared
         self.start_minimized = start_minimized
 
         self._events: queue.Queue[dict] = queue.Queue()
         self.server.on_event = self._events.put
         self._tray_icon: pystray.Icon | None = None
         self._qr_for_camera = True
+        self._downloading_grammar = False
 
         self.root = tk.Tk()
         self.root.title("MedDictate — Background Medical Dictation")
-        self.root.geometry("580x600")
+        self.root.geometry("760x600")
         self.root.minsize(520, 520)
         self.root.configure(bg="#0f172a")
         # Closing the window minimizes to the system tray instead of exiting
@@ -197,6 +202,34 @@ class MedDictateTrayApp:
             font=("Segoe UI", 9),
         ).pack(side="left")
 
+        self.mark_unclear_var = tk.BooleanVar(value=self.settings.mark_unclear)
+        tk.Checkbutton(
+            controls,
+            text="Mark unclear",
+            variable=self.mark_unclear_var,
+            command=self._on_toggle_mark_unclear,
+            fg="#f8fafc",
+            bg="#0f172a",
+            selectcolor="#1e293b",
+            activebackground="#0f172a",
+            activeforeground="#f8fafc",
+            font=("Segoe UI", 9),
+        ).pack(side="left")
+
+        self.auto_clean_var = tk.BooleanVar(value=self.settings.auto_clean)
+        tk.Checkbutton(
+            controls,
+            text="Auto grammar",
+            variable=self.auto_clean_var,
+            command=self._on_toggle_auto_clean,
+            fg="#f8fafc",
+            bg="#0f172a",
+            selectcolor="#1e293b",
+            activebackground="#0f172a",
+            activeforeground="#f8fafc",
+            font=("Segoe UI", 9),
+        ).pack(side="left")
+
         # Footer buttons (packed with side="bottom" BEFORE log_box so they are never clipped)
         footer = tk.Frame(self.root, bg="#0f172a", padx=16)
         footer.pack(side="bottom", fill="x", pady=(6, 12))
@@ -211,6 +244,17 @@ class MedDictateTrayApp:
             padx=12,
             pady=6,
         ).pack(side="left")
+        tk.Button(
+            footer,
+            text="Clean up note",
+            command=self.clean_up_note,
+            bg="#1e293b",
+            fg="#cbd5e1",
+            relief="flat",
+            font=("Segoe UI", 9),
+            padx=10,
+            pady=6,
+        ).pack(side="left", padx=(8, 0))
         tk.Button(
             footer,
             text="Clear Log",
@@ -293,11 +337,13 @@ class MedDictateTrayApp:
     def _on_specialty_change(self, _event=None) -> None:
         self.settings.specialty = self.specialty_var.get()
         self.server.formatter.set_specialty(self.settings.specialty)
+        preferences.save(specialty=self.settings.specialty)
         self._append_log(f"[Specialty switched to {self.settings.specialty}]\n")
 
     def _on_model_change(self, _event=None) -> None:
         new_model = self.model_choice_var.get()
         self.settings.model_name_or_path = new_model
+        preferences.save(model=new_model)
         self.model_var.set(f"Model: {new_model} (loading...)")
         self._append_log(f"[Switching local AI model to {new_model}...]\n")
 
@@ -315,13 +361,72 @@ class MedDictateTrayApp:
         state = "enabled" if self.settings.auto_type_enabled else "paused"
         self._append_log(f"[Cursor auto-typing {state}]\n")
 
+    def _on_toggle_mark_unclear(self) -> None:
+        self.settings.mark_unclear = bool(self.mark_unclear_var.get())
+        preferences.save(mark_unclear=self.settings.mark_unclear)
+        state = "on (Cohere model only)" if self.settings.mark_unclear else "off"
+        self._append_log(f"[Marking unclear words: {state}]\n")
+
+    def _on_toggle_auto_clean(self) -> None:
+        self.settings.auto_clean = bool(self.auto_clean_var.get())
+        preferences.save(auto_grammar=self.settings.auto_clean)
+        if self.settings.auto_clean and not model_folder(self.settings.models_dir).exists():
+            self._offer_grammar_download()
+        elif self.settings.auto_clean:
+            threading.Thread(target=self.server.load_cleaner, daemon=True).start()
+        self._append_log(f"[Auto grammar: {'on' if self.settings.auto_clean else 'off'}]\n")
+
+    def _offer_grammar_download(self) -> None:
+        """Ask before downloading the grammar model; dictation works without it."""
+        if self._downloading_grammar:
+            return
+        if not messagebox.askyesno(
+            "Automatic grammar",
+            f"Automatic grammar needs a one-time download of a {DOWNLOAD_SIZE} language model "
+            "(LFM3 1.7B from Hugging Face). It works best with 16 GB of memory.\n\n"
+            "Your notes are never uploaded; the model runs only on this PC. Download it now?\n\n"
+            "You can turn on Auto grammar later if you choose No.",
+            parent=self.root,
+        ):
+            preferences.save(offer_grammar_download=False)
+            return
+        self._downloading_grammar = True
+        self._append_log(f"[Downloading the grammar model ({DOWNLOAD_SIZE}). You can dictate while you wait.]\n")
+
+        def _download() -> None:
+            try:
+                ensure_model(self.settings.models_dir)
+                self.server.load_cleaner()
+                self._events.put({"type": "grammar_ready"})
+            except Exception as exc:
+                self._events.put({"type": "grammar_error", "message": str(exc)})
+
+        threading.Thread(target=_download, daemon=True).start()
+
     def _append_log(self, text: str) -> None:
         self.log_box.configure(state="normal")
         self.log_box.insert("end", text)
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
 
+    def clean_up_note(self) -> None:
+        """Offer grammar fixes for everything dictated since the log was last cleared."""
+        if not self._note.strip():
+            messagebox.showinfo("Clean up note", "Dictate something first, then choose Clean up note.", parent=self.root)
+            return
+        if not model_folder(self.settings.models_dir).exists() and not messagebox.askyesno(
+            "Clean up note",
+            f"This needs a one-time download of a {DOWNLOAD_SIZE} language model (LFM3 1.7B from Hugging Face).\n\n"
+            "Your notes are never uploaded; the model runs only on this PC. Download it now?",
+            parent=self.root,
+        ):
+            return
+        ReviewWindow(
+            self.root, self._note, self.settings.models_dir, lambda folder: self.server.cleaner or NoteCleaner(folder)
+        )
+
     def clear_log(self) -> None:
+        self._note = ""
         self.log_box.configure(state="normal")
         self.log_box.delete("1.0", "end")
         self.log_box.insert("end", "[Transcript log cleared from memory]\n")
@@ -341,6 +446,8 @@ class MedDictateTrayApp:
             "• Clinicians are solely responsible for reviewing and verifying all dictated text before signing into the EHR.\n\n"
             "OPEN-SOURCE ATTRIBUTION\n"
             "• NVIDIA Parakeet-TDT-0.6B-v2 (CC-BY-4.0, NVIDIA Corporation)\n"
+            "• Cohere Transcribe 2 Nano (Apache-2.0, Cohere Labs; ONNX conversion by whisperian and Masterx)\n"
+            "• LFM3 1.7B (LFM Open License v1.0, Liquid AI)\n"
             "• onnx-asr, ONNX Runtime, faster-whisper, FastAPI, pystray (MIT / Apache-2.0)",
             parent=self.root,
         )
@@ -370,6 +477,7 @@ class MedDictateTrayApp:
             def _handler(_icon, _item) -> None:
                 self.settings.specialty = spec_name
                 self.server.formatter.set_specialty(spec_name)
+                preferences.save(specialty=spec_name)
                 self._events.put({"type": "specialty_updated", "specialty": spec_name})
             return _handler
 
@@ -420,6 +528,15 @@ class MedDictateTrayApp:
             if etype == "model_ready":
                 info = self.server.active_asr_status
                 self.model_var.set(f"Model: {info['model']} ({info['device']}/{info['compute_type']})")
+                wanted = self.settings.auto_clean and preferences.load().get("offer_grammar_download", True)
+                if wanted and not self.start_minimized and not model_folder(self.settings.models_dir).exists():
+                    self.root.after(200, self._offer_grammar_download)
+            elif etype == "grammar_ready":
+                self._downloading_grammar = False
+                self._append_log("[Automatic grammar is ready]\n")
+            elif etype == "grammar_error":
+                self._downloading_grammar = False
+                self._append_log(f"[The grammar model could not be downloaded: {evt['message']}]\n")
             elif etype == "model_error":
                 self.model_var.set("Model load failed (see log)")
                 self._append_log(f"[ERROR] Failed to load ASR model: {evt['message']}\n")
@@ -441,14 +558,30 @@ class MedDictateTrayApp:
                 state = evt["state"]
                 self.status_var.set(f"Status: {state.capitalize()}")
                 self._set_tray_active(state in ("listening", "transcribing"))
+            elif etype == "correction":
+                if evt["ok"]:
+                    before, found, after = self._note.rpartition(evt["old"])
+                    if found:
+                        self._note = before + evt["word"] + after
+                    self._append_log(f"[Corrected to: {evt['word']}]\n")
+                else:
+                    self._append_log(f"[{evt['message']}]\n")
+            elif etype == "ignored":
+                self._append_log(f"[Ignored a sound: {evt['reason']}]\n")
+            elif etype == "setup_done":
+                self._append_log("[Voice setup finished: background filter is on]\n")
             elif etype == "transcript" and evt.get("formatted"):
                 tag = "TYPED" if evt.get("typed") else "LOGGED"
                 self._append_log(f"[{tag} • {evt['inference_ms']}ms] {evt['formatted']}\n")
+                if evt.get("said"):
+                    self._append_log(f"    (you said: {evt['said']})\n")
+                self._note += evt["formatted"] + ("" if evt["formatted"].endswith("\n") else " ")
 
         self.root.after(100, self._poll_events)
 
     def run(self) -> None:
         self._start_tray_icon()
+        self._append_log("[Loading the speech model. The first time, it downloads about 300 MB.]\n")
         if self.start_minimized:
             self.hide_window()
 

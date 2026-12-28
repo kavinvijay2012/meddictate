@@ -31,6 +31,15 @@ SPOKEN_COMMANDS: list[tuple[re.Pattern[str], str]] = [
 
 # Common spoken unit & clinical shorthand normalizations
 MEDICAL_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
+    # "and Lantus" run together; only with a dose after it
+    (re.compile(r"\batlantis(?=,?\s+\d+\s*units?\b)", re.IGNORECASE), "and Lantus"),
+    # A pause must not separate a number from its unit ("6, mm")
+    (re.compile(r"(\d),\s+(?=(?:mg|mcg|g|mL|mm|cm|units?|percent|%|milli\w+|micrograms?|centimeters?|grams?)(?!\w))"), r"\1 "),
+    (re.compile(r"\b(\d{1,2}(?::\d{2})?)\s*([ap])\.?\s?m\b\.?(?=\s+[a-z])", re.IGNORECASE), lambda m: f"{m[1]} {m[2].upper()}M"),
+    (re.compile(r"\b(\d{1,2}(?::\d{2})?)\s*([ap])\.?\s?m\b", re.IGNORECASE), lambda m: f"{m[1]} {m[2].upper()}M"),
+    (re.compile(r"\b(?<!hemoglobin )a[ -]?1[ -]?c\b", re.IGNORECASE), "A1c"),
+    (re.compile(r"\bone unit\b", re.IGNORECASE), "1 unit"),
+    (re.compile(r"\b([tz])[ -]score (of|is|was) (?:minus|negative) (?=\d)", re.IGNORECASE), lambda m: f"{m[1].upper()}-score {m[2]} -"),
     (re.compile(r"\b(\d+(?:\.\d+)?)\s+milligrams?\b", re.IGNORECASE), r"\1 mg"),
     (re.compile(r"\b(\d+(?:\.\d+)?)\s+micrograms?\b", re.IGNORECASE), r"\1 mcg"),
     (re.compile(r"\b(\d+(?:\.\d+)?)\s+milliliters?\b", re.IGNORECASE), r"\1 mL"),
@@ -60,6 +69,11 @@ MEDICAL_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
+# Private characters that fence an unsure word while the text is being formatted
+_OPEN, _CLOSE = "\ue000", "\ue001"
+_COMMAND_WORDS = set("period comma colon semicolon full stop question exclamation mark point new next line paragraph".split())
+
+
 @dataclass
 class MedicalFormatter:
     """Applies spoken clinical punctuation, phonetic medical fixes, and unit formatting."""
@@ -76,10 +90,12 @@ class MedicalFormatter:
         *,
         strip_auto_trailing_period: bool = False,
         capitalize_start: bool = True,
+        doubts: list | None = None,
     ) -> str:
         text = raw_text.strip()
         if not text:
             return ""
+        text, markers = self._fence_doubts(text, doubts or [])
 
         explicit_end_punct = bool(
             re.search(r"\b(period|full stop|question mark|exclamation point)\b\.?\s*$", text, re.IGNORECASE)
@@ -121,7 +137,36 @@ class MedicalFormatter:
                 text = text[0].lower() + text[1:]
 
         text = self._capitalize_sentences(text, start_capitalized=capitalize_start)
+        for marker in markers:
+            text = re.sub(f"{_OPEN}[^{_CLOSE}]*{_CLOSE}", lambda _: marker, text, count=1)
         return text.strip(" \t")
+
+    def _fence_doubts(self, text: str, doubts: list) -> tuple[str, list[str]]:
+        """Fence unsure words so formatting leaves them alone, and prepare their markers."""
+        words = text.split()
+        corrected = self.vocab_corrector.correct(text).lower()
+        markers = []
+        for doubt in doubts:
+            heard = doubt.heard
+            last = doubt.position + doubt.length - 1
+            if last >= len(words) or heard not in " ".join(words[doubt.position : last + 1]):
+                continue
+            if heard.lower() in _COMMAND_WORDS or not re.search(rf"\b{re.escape(heard.lower())}\b", corrected):
+                continue  # a spoken command, or already recognised as a medical term
+            if doubt.confidence >= 0.45 and self.vocab_corrector.is_medical(heard):
+                continue  # an exact drug or condition name is rarely an accident
+            options = []
+            for option in [heard, *(self.vocab_corrector.correct(o) for o in doubt.options)]:
+                if option.lower() not in [o.lower() for o in options]:
+                    options.append(option)
+            # Real words first; the raw sound is still shown as a hint for the clinician
+            options.sort(key=lambda o: not self.vocab_corrector.is_real_word(o))
+            real = [o for o in options if self.vocab_corrector.is_real_word(o)]
+            options = real + [heard] if real and heard not in real else real or [heard]
+            markers.append("[unclear: " + " ".join(f"{o}?" for o in options) + "]")
+            together = " ".join(words[doubt.position : last + 1]).replace(heard, f"{_OPEN}{heard}{_CLOSE}", 1)
+            words[doubt.position : last + 1] = [together, *[""] * (doubt.length - 1)]  # keep later positions right
+        return " ".join(w for w in words if w) if markers else text, markers
 
     @staticmethod
     def _capitalize_sentences(text: str, start_capitalized: bool = True) -> str:
@@ -133,6 +178,6 @@ class MedicalFormatter:
                 capitalize_next = False
             elif ch in ".!?\n:":
                 capitalize_next = True
-            elif not ch.isspace():
+            elif not ch.isspace() and ch not in (_OPEN, _CLOSE):
                 capitalize_next = False
         return "".join(chars)

@@ -12,12 +12,12 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
-from .config import PARAKEET_MODEL_ID, Settings
+from .config import COHERE_MODEL_ID, PARAKEET_MODEL_ID, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,7 @@ class TranscriptionResult:
     duration_sec: float
     inference_ms: float
     language: str = "en"
+    doubts: list = field(default_factory=list)  # words the model was unsure about
 
 
 class LocalMedicalASR:
@@ -37,6 +38,8 @@ class LocalMedicalASR:
         self.settings = settings
         self._model = None
         self._parakeet_model = None
+        self._cohere_model = None
+        self.vocabulary = None  # lets the Cohere model check medical terms against the audio
         self._lock = threading.Lock()
         self._loaded_model_id: str | None = None
         self._active_device: str = "cpu"
@@ -44,7 +47,7 @@ class LocalMedicalASR:
 
     @property
     def is_loaded(self) -> bool:
-        return self._model is not None or self._parakeet_model is not None
+        return any(m is not None for m in (self._model, self._parakeet_model, self._cohere_model))
 
     @property
     def status_info(self) -> dict:
@@ -85,8 +88,29 @@ class LocalMedicalASR:
             local_path = Path(target)
             is_local_parakeet = local_path.is_dir() and any(local_path.glob("*encoder*.onnx"))
 
+            if target == COHERE_MODEL_ID:
+                from .cohere_engine import CohereNano, ensure_model
+
+                threads = min(4, max(2, (os.cpu_count() or 4) // 2))
+                self._cohere_model = CohereNano(ensure_model(self.settings.models_dir), threads)
+                self._model = None
+                self._parakeet_model = None
+                self._loaded_model_id = target
+                self._active_device = "cpu"
+                self._active_compute_type = "int4-onnx"
+                logger.info("Cohere Transcribe 2 Nano ready in %.0f ms", (time.perf_counter() - t0) * 1000)
+                return
+
             if target == PARAKEET_MODEL_ID or is_local_parakeet:
                 import onnx_asr
+                import onnxruntime as ort
+
+                # Pin ONNX Runtime to physical-core sweet spot (~4 threads) to avoid
+                # Windows hyperthread contention (~40% faster on 8-12+ thread CPUs).
+                sess_opts = ort.SessionOptions()
+                sess_opts.intra_op_num_threads = min(4, max(2, (os.cpu_count() or 4) // 2))
+                sess_opts.inter_op_num_threads = 1
+                sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
                 if is_local_parakeet:
                     logger.info("Loading custom doctor-trained Parakeet ONNX from '%s'...", local_path)
@@ -94,12 +118,18 @@ class LocalMedicalASR:
                         "nemo-parakeet-tdt-0.6b-v2",
                         path=str(local_path),
                         quantization="int8",
+                        sess_options=sess_opts,
                     )
                 else:
                     logger.info("Loading local NVIDIA Parakeet-TDT-0.6B-v2 (int8 ONNX) on CPU...")
-                    self._parakeet_model = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v2", quantization="int8")
+                    self._parakeet_model = onnx_asr.load_model(
+                        "nemo-parakeet-tdt-0.6b-v2",
+                        quantization="int8",
+                        sess_options=sess_opts,
+                    )
 
                 self._model = None
+                self._cohere_model = None
                 self._loaded_model_id = target
                 self._active_device = "cpu"
                 self._active_compute_type = "int8-onnx"
@@ -110,6 +140,7 @@ class LocalMedicalASR:
             from faster_whisper import WhisperModel
 
             self._parakeet_model = None
+            self._cohere_model = None
             device, compute_type = self._resolve_device_and_compute()
             logger.info(
                 "Loading local ASR model '%s' on %s (%s)...",
@@ -155,6 +186,18 @@ class LocalMedicalASR:
             self.load()
 
         t0 = time.perf_counter()
+        if self._cohere_model is not None:
+            if sample_rate != 16000:
+                raise ValueError("Cohere Transcribe needs 16 kHz audio")
+            with self._lock:
+                text, doubts = self._cohere_model.recognize_with_doubts(audio, self.vocabulary)
+            return TranscriptionResult(
+                text=text,
+                duration_sec=duration_sec,
+                inference_ms=(time.perf_counter() - t0) * 1000.0,
+                doubts=doubts,
+            )
+
         if self._parakeet_model is not None:
             with self._lock:
                 raw_out = self._parakeet_model.recognize(audio, sample_rate=sample_rate)

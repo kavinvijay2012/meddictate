@@ -7,10 +7,11 @@ Also loads clinic/doctor-specific overrides from `~/.meddictate/custom_terms.txt
 
 from __future__ import annotations
 
-import difflib
 import re
 from pathlib import Path
 
+from .endocrine_words import ENDO_ALL
+from .sound_match import SoundMatcher, is_ordinary
 from .specialty_vocab import SPECIALTY_PACKS
 
 # Common multi-word & phonetic ASR mishearings of tricky clinical terms
@@ -93,7 +94,7 @@ PHONETIC_FIXES: dict[str, str] = {
     "lymph adeno pathy": "lymphadenopathy",
 }
 
-# High-value clinical vocabulary for high-precision single-word fuzzy correction
+# High-value clinical vocabulary for the sound matcher
 CLINICAL_TERMS: tuple[str, ...] = (
     # Drugs
     "acetaminophen", "albuterol", "allopurinol", "amiodarone", "amlodipine",
@@ -152,48 +153,16 @@ CLINICAL_TERMS: tuple[str, ...] = (
     "ventricular", "vertigo", "wheezing",
 )
 
-# Common English words >= 7 chars that should never be fuzzy-replaced by a medical term
-_COMMON_ENGLISH_GUARD: set[str] = {
-    "actually", "already", "another", "anything", "because", "between", "building",
-    "business", "careful", "certain", "changes", "children", "clinical", "coming",
-    "company", "complete", "consider", "continue", "control", "country", "current",
-    "different", "difficult", "directly", "doctor", "doctors", "during", "earlier",
-    "evening", "everyone", "example", "exercise", "expected", "feeling", "finally",
-    "finding", "following", "forward", "general", "getting", "greater", "happened",
-    "healthy", "helpful", "history", "hospital", "however", "important", "include",
-    "increase", "instead", "interest", "keeping", "looking", "machine", "manager",
-    "medical", "medicine", "meeting", "minutes", "morning", "nothing", "numbers",
-    "obvious", "outside", "patient", "patients", "percent", "perfect", "perhaps",
-    "personal", "physical", "picture", "planned", "playing", "pointed", "possible",
-    "practice", "present", "pressure", "primary", "private", "probably", "problem",
-    "problems", "process", "produce", "program", "project", "provide", "question",
-    "quickly", "reading", "realize", "receive", "recently", "records", "regular",
-    "related", "remains", "remember", "removed", "replace", "reports", "require",
-    "results", "running", "seconds", "section", "sending", "sentence", "serious",
-    "service", "several", "shortly", "showing", "similar", "sitting", "smaller",
-    "someone", "something", "sometimes", "speaking", "special", "specific", "started",
-    "starting", "station", "staying", "stopped", "stories", "strange", "student",
-    "studies", "subject", "suggest", "support", "suppose", "surface", "surgery",
-    "symptoms", "systems", "talking", "teacher", "telling", "testing", "thought",
-    "through", "tonight", "totally", "touched", "towards", "training", "treated",
-    "treatment", "trouble", "turning", "typical", "usually", "various", "version",
-    "waiting", "walking", "wanting", "watching", "weather", "weekend", "welcome",
-    "whether", "windows", "without", "working", "worried", "writing", "written",
-}
-
 DEFAULT_CUSTOM_TERMS_PATH = Path.home() / ".meddictate" / "custom_terms.txt"
 
 
 class MedicalVocabCorrector:
-    """Applies fast phonetic replacements + high-precision clinical fuzzy matching."""
+    """Applies known mishearing fixes, then corrects words that sound like a medical term."""
 
     def __init__(self, specialty: str = "general", custom_terms_path: Path | None = None) -> None:
         self.specialty = specialty
         self.custom_terms_path = custom_terms_path or DEFAULT_CUSTOM_TERMS_PATH
         self._phonetic_patterns: list[tuple[re.Pattern[str], str]] = []
-        self._terms: list[str] = list(CLINICAL_TERMS)
-        self._term_set: set[str] = {t.lower() for t in self._terms}
-        self._by_first_letter: dict[str, list[str]] = {}
         self.reload()
 
     def set_specialty(self, specialty: str) -> None:
@@ -203,12 +172,13 @@ class MedicalVocabCorrector:
 
     def reload(self) -> None:
         fixes = dict(PHONETIC_FIXES)
-        terms = list(CLINICAL_TERMS)
+        # Any specialty's drugs and conditions can come up in any note
+        terms = [*CLINICAL_TERMS, *(term for p in SPECIALTY_PACKS.values() for term in p.terms)]
+        custom: list[str] = []
 
         pack = SPECIALTY_PACKS.get(self.specialty)
         if pack is not None:
             fixes.update(pack.phonetic_fixes)
-            terms.extend(pack.terms)
 
         self._ensure_custom_file()
         try:
@@ -222,7 +192,7 @@ class MedicalVocabCorrector:
                         if src and dst:
                             fixes[src.lower()] = dst
                     else:
-                        terms.append(line)
+                        custom.append(line)
         except OSError:
             pass
 
@@ -231,14 +201,7 @@ class MedicalVocabCorrector:
             (re.compile(rf"\b{re.escape(src)}\b", re.IGNORECASE), dst)
             for src, dst in sorted(fixes.items(), key=lambda kv: len(kv[0]), reverse=True)
         ]
-        self._terms = sorted(set(terms))
-        self._term_set = {t.lower() for t in self._terms}
-
-        bucket: dict[str, list[str]] = {}
-        for term in self._terms:
-            key = term[0].lower()
-            bucket.setdefault(key, []).append(term)
-        self._by_first_letter = bucket
+        self._matcher = SoundMatcher(terms, custom)
 
     def _ensure_custom_file(self) -> None:
         try:
@@ -254,6 +217,20 @@ class MedicalVocabCorrector:
         except OSError:
             pass
 
+    def is_real_word(self, word: str) -> bool:
+        """True for ordinary English and known medical words, False for sound-alike nonsense."""
+        return word.lower() in self._matcher.known or (word.isalpha() and is_ordinary(word.lower()))
+
+    def is_medical(self, word: str) -> bool:
+        return word.lower() in self._matcher.known
+
+    def similar(self, word: str) -> list[tuple[str, float]]:
+        return self._matcher.similar(word)
+
+    def in_focus(self, term: str) -> bool:
+        """True when the term belongs to the specialty the clinician picked."""
+        return self.specialty == "endocrinology" and term in ENDO_ALL
+
     def correct(self, text: str) -> str:
         if not text:
             return text
@@ -262,22 +239,5 @@ class MedicalVocabCorrector:
         for pattern, replacement in self._phonetic_patterns:
             text = pattern.sub(replacement, text)
 
-        # 2. High-precision single-word fuzzy match for near-miss medical spellings
-        def _fix_word(match: re.Match[str]) -> str:
-            word = match.group(0)
-            low = word.lower()
-            if len(low) < 7 or low in self._term_set or low in _COMMON_ENGLISH_GUARD:
-                return word
-            candidates = self._by_first_letter.get(low[0], ())
-            if not candidates:
-                return word
-            matches = difflib.get_close_matches(low, candidates, n=1, cutoff=0.86)
-            if not matches:
-                return word
-            best = matches[0]
-            # Preserve capitalization if the original word was capitalized
-            if word[0].isupper() and best[0].islower():
-                return best[0].upper() + best[1:]
-            return best
-
-        return re.sub(r"\b[A-Za-z]{7,}\b", _fix_word, text)
+        # 2. Near misses such as "bromocryptine" or "cardio megally"
+        return self._matcher.correct(text)

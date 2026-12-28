@@ -5,7 +5,7 @@ Talk into your iPhone and have accurate clinical notes typed directly at your Wi
 ## Project Structure
 
 - `desktop/` — **Windows Desktop App** (Python):
-  - Local `faster-whisper` (CTranslate2) ASR engine with auto CPU `int8` / CUDA `float16` detection
+  - Local Cohere Transcribe 2 Nano (default), Parakeet-TDT and `faster-whisper` speech models, with auto CPU `int8` / CUDA `float16` detection
   - Specialty clinical prompts (General, Cardiology, Orthopedics, Radiology, Emergency)
   - Spoken medical punctuation & unit formatter (`"period"`, `"new paragraph"`, `"500 milligrams"` → `"500 mg"`, `"128 over 78"` → `"128/78"`, `"b i d"` → `"BID"`)
   - Native Win32 `SendInput` Unicode cursor typing + optional clipboard-paste mode
@@ -30,8 +30,9 @@ uv run meddictate
 ```
 
 Options:
-- `--model small.en` (default, fast on CPU), `--model medium.en`, `--model large-v3-turbo`, or `--model C:\path\to\your\doctor_ct2_model`
-- `--specialty cardiology` (`general`, `cardiology`, `orthopedics`, `radiology`, `emergency`)
+- `--model cohere-nano` (default, best on medical words in our tests), `--model parakeet-v2`, `--model medium.en`, `--model large-v3-turbo`, or `--model C:\path\to\your\doctor_ct2_model`
+- `--specialty endocrinology` (or `general`, `nephrology`, `cardiology`, `orthopedics`, `radiology`, `emergency`, `neurology`, `pulmonology`)
+- `--no-auto-grammar` to type exactly what was heard
 - `--headless` to run without the Tkinter window
 
 **Instant test before building the iOS app:** Open `http://127.0.0.1:8765/test` in your browser, click **Start Dictating**, speak a clinical sentence, click into Notepad/Word, and stop recording to watch it type at your cursor.

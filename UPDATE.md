@@ -1,6 +1,22 @@
 # MedDictate — Release & Update Log
 
-## v0.4.0 (Current)
+## v0.5.0 (Current)
+**After updating:** the first start downloads the new speech model (about 300 MB). It then offers a one-time 1.6 GB download for automatic grammar, which is optional and works best with 16 GB of memory. Pick your specialty once in the window; MedDictate now remembers it.
+
+- **New speech model:** Cohere Transcribe 2 Nano is the default. It was better on medical words than Parakeet in our tests. Parakeet is still in the Model list.
+- **Endocrinology:** knows about 1,200 drugs, brands, conditions and lab terms, and checks misheard ones against the sound.
+- **Unclear words are marked** as `[unclear: Tresiba? Tressie butt?]` instead of guessed silently.
+- **Say "correct word"** to replace the last unclear word with the best guess, or "correct word Toujeo" to say it yourself.
+- **Automatic grammar** (LFM3 1.7B by Liquid AI) fixes grammar on this PC. It is blocked from changing drugs, numbers, negatives or sides.
+- **Voice setup (1 min)** on the phone page filters out quieter background sound.
+- **Clean up note** shows grammar fixes side by side before you copy them.
+- **Words are no longer cut in half** in the middle of a sentence.
+- **Security fix:** the phone page no longer gives the pairing code to other people on the same Wi-Fi. Everyone on v0.4.0 should update.
+- **A second copy** now explains that MedDictate is already running.
+
+**Please note:** accuracy was measured with computer voices, not real clinicians, and it has not been tested in Epic or Word. Always read the note before signing it.
+
+## v0.4.0
 - **Endocrinology Specialty Pack**: Added full endocrinology vocabulary, labs, devices, and phonetic fixes (`T1DM`, `T2DM`, `DKA`, `HHS`, `PCOS`, `SIADH`, `TSH`, `free T4`, `C-peptide`, `DEXA T-score`, `Ozempic`, `Mounjaro`, `Zepbound`, `Jardiance`, `Farxiga`, `Synthroid`, `methimazole`, `propylthiouracil`, `pheochromocytoma`, `Hashimoto thyroiditis`, `prolactinoma`, `acromegaly`, `denosumab`, `teriparatide`, etc.) — now **9 specialties** total.
 - **Standalone `MedDictateUpdater.exe`**: Replaced `rebuild_exe.bat` with a standalone Windows GUI updater `.exe` that can download & install updated `MedDictate.exe` releases from a URL OR rebuild `MedDictate.exe` locally in 1 click.
 
