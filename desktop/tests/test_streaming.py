@@ -76,3 +76,26 @@ def test_click_and_silence_produce_nothing() -> None:
 def test_cuts_do_not_depend_on_network_message_size() -> None:
     pcm = _sound(6.0) + _quiet(0.4) + _sound(1.0) + _quiet(0.5)
     assert _run(pcm, 682) == _run(pcm, 4096) == _run(pcm, len(pcm)) == _run(pcm, 333)
+
+
+@pytest.mark.parametrize("speech", [0.4, 0.9, 1.5, 3.0])
+def test_likely_phrase_is_exactly_what_is_sent_later(speech) -> None:
+    chunker = ContinuousSpeechChunker()
+    pcm = _quiet(0.3) + _sound(speech) + _quiet(0.5)
+    guessed_at, guess = None, None
+    for offset in range(0, len(pcm), 640):
+        sent = chunker.feed(pcm[offset : offset + 640])
+        if likely := chunker.likely_phrase():
+            assert guess is None, "given once"
+            guessed_at, guess = offset, likely
+        if sent:
+            assert sent == [guess]
+            assert (offset - guessed_at) / 32000 >= 0.09
+            return
+    raise AssertionError("no phrase was sent")
+
+
+def test_likely_phrase_is_withdrawn_when_speech_goes_on() -> None:
+    chunker = ContinuousSpeechChunker()
+    assert chunker.feed(_sound(1.5) + _quiet(0.16) + _sound(0.1)) == []
+    assert chunker.likely_phrase() is None

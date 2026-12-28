@@ -10,7 +10,7 @@ import threading
 
 import uvicorn
 
-from . import preferences
+from . import hardware, preferences
 from .config import DEFAULT_MODEL, SPECIALTY_PROMPTS, Settings
 from .pairing import PairingSession
 from .server import DictationServer
@@ -31,7 +31,9 @@ def parse_args() -> argparse.Namespace:
         choices=list(SPECIALTY_PROMPTS.keys()),
         help="Clinical specialty vocabulary profile (default: the last one chosen)",
     )
-    parser.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda"])
+    parser.add_argument("--device", default="auto", choices=["auto", "cpu", "gpu", "cuda"],
+                        help="Where the models run (default: auto = whichever is faster in a one-time speed test)")
+    parser.add_argument("--retest-speed", action="store_true", help="Compare the processor and graphics card again")
     parser.add_argument("--typing-mode", default="sendinput", choices=["sendinput", "clipboard"])
     parser.add_argument("--no-type", action="store_true", help="Log transcripts without typing at cursor")
     parser.add_argument("--no-tls", action="store_true", help="Use plain HTTP/WS instead of local HTTPS/WSS")
@@ -89,6 +91,9 @@ def main() -> None:
     if not port_is_free(settings.host, settings.port):
         _exit_port_in_use(settings.port, args.headless)
 
+    if args.retest_speed:
+        hardware.forget_results()
+
     pairing = PairingSession.create(port=settings.port, use_tls=use_tls)
     server = DictationServer(settings=settings, pairing=pairing)
 
@@ -102,6 +107,7 @@ def main() -> None:
         print(f"Phone URL  : {pairing.phone_url}")
         print(f"Pairing QR :\n{pairing.to_ascii(for_camera=True)}")
         server.load_active_model()
+        print("\n".join(server.speed_notes()))
         uvicorn.run(server.app, host=settings.host, port=settings.port, log_level="info", **ssl_kwargs)
         return
 

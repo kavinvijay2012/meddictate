@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from meddictate.asr_engine import TranscriptionResult
@@ -209,3 +210,36 @@ def test_endocrinology_specialty_pack() -> None:
     assert "Mounjaro" in out
     assert "methimazole" in out
     assert "pheochromocytoma" in out
+
+
+@pytest.mark.parametrize("goes_on", [False, True])
+def test_transcribing_starts_during_the_pause_and_is_not_repeated(goes_on) -> None:
+    import numpy as np
+
+    class Counting(_MockASR):
+        def __init__(self) -> None:
+            self.heard: list[bytes] = []
+
+        def transcribe_pcm16(self, pcm16_bytes, sample_rate=16000, context_tail=""):
+            self.heard.append(pcm16_bytes)
+            return super().transcribe_pcm16(pcm16_bytes, sample_rate, context_tail)
+
+    asr, typer = Counting(), _MockTyper()
+    pairing = PairingSession(host="127.0.0.1", port=8765, token="live-token", use_tls=False)
+    server = DictationServer(settings=Settings(model_name_or_path="tiny.en"), pairing=pairing, asr=asr, typer=typer)
+    tone = (np.sin(np.arange(24000) / 8) * 8000).astype(np.int16).tobytes()
+
+    def quiet(seconds: float) -> bytes:
+        return bytes(int(16000 * seconds) * 2)
+
+    with TestClient(server.app).websocket_connect("/ws/dictate?token=live-token") as ws:
+        ws.receive_json()
+        ws.send_text(json.dumps({"type": "start", "mode": "continuous"}))
+        ws.receive_json()
+        ws.send_bytes(tone + quiet(0.14))  # not yet long enough to be sure
+        ws.send_bytes((tone if goes_on else b"") + quiet(0.5))
+        while ws.receive_json()["type"] != "transcript":
+            pass
+    # If speech went on, the early result is not used and the whole phrase is transcribed
+    assert [len(h) > len(tone) * 1.5 for h in asr.heard] == ([False, True] if goes_on else [False])
+    assert len(typer.typed) == 1

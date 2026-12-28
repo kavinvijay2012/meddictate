@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 APP_FLAGS = [
     *(f"--collect-all={name}" for name in (
-        "onnx_asr", "onnxruntime", "faster_whisper", "ctranslate2", "pystray", "sherpa_onnx",
+        "onnx_asr", "onnxruntime", "onnxruntime_ep_webgpu", "faster_whisper", "ctranslate2", "pystray", "sherpa_onnx",
     )),
     *(f"--hidden-import={name}" for name in (
         "uvicorn.logging", "uvicorn.loops", "uvicorn.loops.auto", "uvicorn.protocols", "uvicorn.protocols.http",

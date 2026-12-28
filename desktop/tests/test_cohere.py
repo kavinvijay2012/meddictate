@@ -41,7 +41,9 @@ def test_damaged_download_is_rejected(tmp_path) -> None:
 
 def test_cohere_is_selectable_and_used(monkeypatch) -> None:
     class Fake:
-        def __init__(self, folder, threads) -> None:
+        speed_sample = same_result = None
+
+        def __init__(self, folder, threads, on_gpu=False) -> None:
             pass
 
         def recognize_with_doubts(self, audio, vocabulary=None):

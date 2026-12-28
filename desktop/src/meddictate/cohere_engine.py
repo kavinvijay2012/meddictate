@@ -1,4 +1,4 @@
-"""Cohere Transcribe 2 Nano (450M, Apache-2.0) on the CPU with ONNX Runtime.
+"""Cohere Transcribe 2 Nano (450M, Apache-2.0) with ONNX Runtime.
 
 The model is downloaded once from a pinned Hugging Face revision (~285 MB), checked
 against its published SHA-256 sums and unpacked into ~/.meddictate/models. After that
@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import hardware
 from .audio_match import find_terms
 from .medical_vocab import MedicalVocabCorrector
 from .sound_match import is_ordinary
@@ -113,20 +114,26 @@ def _run(session, values: dict) -> dict:
 
 
 class CohereNano:
-    def __init__(self, folder: Path, threads: int) -> None:
+    def __init__(self, folder: Path, threads: int, on_gpu: bool = False) -> None:
         import onnxruntime as ort
         from tokenizers import Tokenizer
 
         self.cfg = json.loads((folder / "config.json").read_text(encoding="utf-8"))["onnx_bundle"]
         self._prompt = self.cfg["prompts"]["en"]["verbatim"]
 
-        def load(part: str):
+        def load(part: str, on_gpu: bool = False):
             options = ort.SessionOptions()
             options.intra_op_num_threads = threads
             options.inter_op_num_threads = 1
-            return ort.InferenceSession(str(folder / part / "model.onnx"), options, providers=["CPUExecutionProvider"])
+            path = str(folder / part / "model.onnx")
+            if on_gpu:
+                hardware.use_gpu(options)
+                return ort.InferenceSession(path, options)
+            return ort.InferenceSession(path, options, providers=["CPUExecutionProvider"])
 
-        self._encoder, self._cache_init, self._decoder = load("encoder"), load("cache_init"), load("decoder")
+        # Only the encoder gains from a graphics card. The decoder makes many tiny steps, and
+        # moving its memory back and forth made whole phrases slower (384 ms instead of 260 ms).
+        self._encoder, self._cache_init, self._decoder = load("encoder", on_gpu), load("cache_init"), load("decoder")
         self._tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
 
         tables = np.fromfile(folder / "frontend.f32", dtype="<f4")
@@ -150,6 +157,19 @@ class CohereNano:
         spoken = logmel[mask]
         logmel = (logmel - spoken.mean(axis=0)) / (spoken.std(axis=0, ddof=1) + 1e-5) * mask[:, None]
         return {"input_features": logmel[None].astype(np.float32), "attention_mask": mask[None]}
+
+    def speed_sample(self) -> list[np.ndarray]:
+        """Typical work for the speed test: listen to phrases of 2, 3.5 and 5 seconds."""
+        sounds = [hardware.sample_sound(seconds) for seconds in (2, 3.5, 5)]
+        return [_run(self._encoder, self._features(sound))["last_hidden_state"] for sound in sounds]
+
+    @staticmethod
+    def same_result(a: list[np.ndarray], b: list[np.ndarray]) -> bool:
+        """Nearly equal: small rounding differences are normal, a faulty driver is not."""
+        return all(
+            x.shape == y.shape and float((x * y).sum()) > 0.999 * float(np.linalg.norm(x) * np.linalg.norm(y))
+            for x, y in zip(a, b)
+        )
 
     def recognize(self, audio: np.ndarray) -> str:
         """Transcribe 16 kHz mono float audio. Long audio is handled in pieces."""

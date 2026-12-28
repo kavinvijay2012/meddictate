@@ -49,7 +49,7 @@ class Settings:
     host: str = "0.0.0.0"
     port: int = 8765
     model_name_or_path: str = DEFAULT_MODEL
-    device: str = "auto"  # "auto", "cuda", "cpu"
+    device: str = "auto"  # "auto" (time both, use the faster), "cpu", "gpu" or "cuda" (same as "gpu")
     compute_type: str = "auto"  # "auto", "float16", "int8", "int8_float16"
     specialty: str = "general"
     custom_vocabulary: list[str] = field(default_factory=list)

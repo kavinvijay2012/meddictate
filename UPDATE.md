@@ -1,6 +1,14 @@
 # MedDictate — Release & Update Log
 
-## v0.6.0 (Current)
+## v0.7.0 (Current)
+**After updating:** the first start takes about half a minute longer than usual, once, while it tests the speed of this PC.
+
+- **Uses the graphics card when it is faster:** on first start MedDictate times each model on the processor and the graphics card, and remembers the faster one until the hardware changes. The window shows the result. If the graphics card fails or gives a different result, the processor is used.
+- **Text appears sooner:** speech recognition starts during the pause, and grammar is checked a whole sentence at a time.
+
+**Please note:** the graphics card support was tested on one PC with an AMD card, not yet on Intel or NVIDIA, and this version has not been tried with a real phone. Always read the note before signing it.
+
+## v0.6.0
 - **New look** for the PC window, phone page, note clean-up window and updater. The dictated note comes first, and red only ever means the microphone is live.
 - **Safer updates:** the updater finds the latest GitHub release itself, shows your version and the new one, checks the download's fingerprint before installing, and keeps the previous version as `MedDictate.exe.bak`. It asks before closing MedDictate.
 

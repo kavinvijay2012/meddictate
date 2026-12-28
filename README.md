@@ -5,7 +5,8 @@ Talk into your iPhone and have accurate clinical notes typed directly at your Wi
 ## Project Structure
 
 - `desktop/` — **Windows Desktop App** (Python):
-  - Local Cohere Transcribe 2 Nano (default), Parakeet-TDT and `faster-whisper` speech models, with auto CPU `int8` / CUDA `float16` detection
+  - Local Cohere Transcribe 2 Nano (default), Parakeet-TDT and `faster-whisper` speech models
+  - A one-time speed test runs each model on the processor and the graphics card (AMD, Intel or NVIDIA) and keeps the faster one. Whisper models can only use NVIDIA cards
   - Specialty clinical prompts (General, Cardiology, Orthopedics, Radiology, Emergency)
   - Spoken medical punctuation & unit formatter (`"period"`, `"new paragraph"`, `"500 milligrams"` → `"500 mg"`, `"128 over 78"` → `"128/78"`, `"b i d"` → `"BID"`)
   - Native Win32 `SendInput` Unicode cursor typing + optional clipboard-paste mode
@@ -32,6 +33,7 @@ uv run meddictate
 Options:
 - `--model cohere-nano` (default, best on medical words in our tests), `--model parakeet-v2`, `--model medium.en`, `--model large-v3-turbo`, or `--model C:\path\to\your\doctor_ct2_model`
 - `--specialty endocrinology` (or `general`, `nephrology`, `cardiology`, `orthopedics`, `radiology`, `emergency`, `neurology`, `pulmonology`)
+- `--device cpu` or `--device gpu` to choose yourself, `--retest-speed` to repeat the speed test
 - `--no-auto-grammar` to type exactly what was heard
 - `--headless` to run without the Tkinter window
 

@@ -24,10 +24,11 @@ from typing import Callable
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
+from . import hardware
 from .asr_engine import LocalMedicalASR
 from .config import PHONE_AI_MODEL_ID, SHERPA_MODEL_ID, SPECIALTY_PROMPTS, Settings
 from .medical_formatter import MedicalFormatter
-from .note_cleanup import NoteCleaner, model_folder
+from .note_cleanup import SPEED_KEY, NoteCleaner, model_folder
 from .pairing import PairingSession
 from .sherpa_engine import SherpaStreamingEngine
 from .streaming import ChunkerConfig, ContinuousSpeechChunker
@@ -101,11 +102,26 @@ class DictationServer:
         folder = model_folder(self.settings.models_dir)
         if self.settings.auto_clean and self.cleaner is None and folder.exists():
             try:
-                cleaner = NoteCleaner(folder)
+                cleaner = NoteCleaner.load(folder, self.settings.device)
                 cleaner.clean_text("The patient is here today.")  # the first run is slow
                 self.cleaner = cleaner
             except Exception:
                 logger.exception("Grammar model could not be loaded; typing without grammar fixes")
+
+    def speed_notes(self) -> list[str]:
+        """Where the models run on this PC and why, for the window."""
+        rows = []
+        if not (self.is_phone_ai_active or self.is_sherpa_active):
+            rows.append(("Speech", self.asr.on_gpu, self.asr.speed_key))
+        if self.cleaner is not None:
+            rows.append(("Grammar", self.cleaner.on_gpu, SPEED_KEY))
+        card = hardware.gpu()
+        notes = []
+        for what, on_gpu, key in rows:
+            where = f"graphics card ({card.name})" if on_gpu and card else f"processor ({hardware.cpu_name()})"
+            measured = hardware.explain(key)
+            notes.append(f"{what} runs on the {where}." + (f" Speed test: {measured}." if measured else ""))
+        return notes
 
     @property
     def filter_on(self) -> bool:
@@ -294,13 +310,16 @@ class DictationServer:
                 self._emit({"type": "status", "state": "transcribing"})
 
                 loop = asyncio.get_running_loop()
-                result = await loop.run_in_executor(
-                    None,
-                    self.asr.transcribe_pcm16,
-                    pcm_bytes,
-                    self.settings.sample_rate,
-                    self._recent_context,
-                )
+                if early and early["phrase"] == (pcm_bytes, self._recent_context):
+                    result = await early["result"]
+                else:
+                    result = await loop.run_in_executor(
+                        None,
+                        self.asr.transcribe_pcm16,
+                        pcm_bytes,
+                        self.settings.sample_rate,
+                        self._recent_context,
+                    )
 
                 nonlocal expect_capital
                 doubts = result.doubts if self.settings.mark_unclear else []
@@ -346,6 +365,18 @@ class DictationServer:
                 next_state = "listening" if mode == "continuous" else "idle"
                 await _safe_send({"type": "status", "state": next_state})
                 self._emit({"type": "status", "state": next_state})
+
+            # A phrase whose transcription began before its pause was long enough to be sure
+            early: dict = {}
+
+            def _start_early(phrase: bytes) -> None:
+                if not phrase_queue.empty() or (early and not early["result"].done()):
+                    return  # this PC is busy enough
+                context = self._recent_context
+                early["phrase"] = (phrase, context)
+                early["result"] = asyncio.get_running_loop().run_in_executor(
+                    None, self.asr.transcribe_pcm16, phrase, self.settings.sample_rate, context
+                )
 
             # With automatic grammar, each phrase is fixed before it is typed
             held: list[dict] = []
@@ -496,6 +527,8 @@ class DictationServer:
                         elif mode == "continuous":
                             for phrase in chunker.feed(raw_pcm):
                                 await phrase_queue.put(phrase)
+                            if likely := chunker.likely_phrase():
+                                _start_early(likely)
                         else:
                             manual_buffer.extend(raw_pcm)
                         continue

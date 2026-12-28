@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import hardware
 from .lfm_engine import START, LfmModel, ask, turn
 from .note_guard import why_unsafe
 
@@ -34,6 +35,8 @@ _JOINER = re.compile(r"(?:and|but|or|so|because|although|while|then)\s+", re.IGN
 UNCLEAR = re.compile(r"\[unclear: ([^\]]*)\]")
 # A sentence ends at . ! ? before a space, but never inside an unclear mark
 _SENTENCE = re.compile(r"(?:\[[^\]]*\]|[^.!?\[]|\[|[.!?](?!\s|$))+[.!?]*|[.!?]+")
+SPEED_KEY = "grammar"
+_SPEED_SAMPLE = ("The patient have a cough since three day.", "She take her inhaler twice daily and she feel better.")
 MAX_WORDS = 80
 MAX_LIVE_WORDS = 30  # longer sentences would hold up typing for too long
 
@@ -95,8 +98,20 @@ def split_note(note: str) -> list[list[str]]:
 
 
 class NoteCleaner:
-    def __init__(self, folder: Path, threads: int = 6) -> None:
-        self._model = LfmModel(folder, threads)
+    @classmethod
+    def load(cls, folder: Path, wanted: str = "auto") -> NoteCleaner:
+        """Load on the processor or the graphics card, whichever is faster on this PC."""
+        def run(cleaner: NoteCleaner) -> list[str]:
+            return [cleaner.clean_text(text) for text in _SPEED_SAMPLE]
+
+        return hardware.fastest(SPEED_KEY, wanted, lambda on_gpu: cls(folder, on_gpu=on_gpu), run)[0]
+
+    @property
+    def on_gpu(self) -> bool:
+        return self._model.on_gpu
+
+    def __init__(self, folder: Path, threads: int = 6, on_gpu: bool = False) -> None:
+        self._model = LfmModel(folder, threads, on_gpu)
         # Do not add medical word lists here: with one, the model began adding its own
         # diagnoses. note_guard already keeps every medical word exactly as dictated.
         examples = "".join(ask(before) + after + "<|im_end|>\n" for before, after in _EXAMPLES)

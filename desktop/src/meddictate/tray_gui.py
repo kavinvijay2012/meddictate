@@ -425,7 +425,9 @@ class MedDictateTrayApp:
         ):
             return
         ReviewWindow(
-            self.root, self._note, self.settings.models_dir, lambda folder: self.server.cleaner or NoteCleaner(folder)
+            self.root, self._note, self.settings.models_dir, lambda folder: (
+                self.server.cleaner or NoteCleaner.load(folder, self.settings.device)
+            )
         )
 
     def clear_log(self) -> None:
@@ -555,6 +557,8 @@ class MedDictateTrayApp:
                 info = self.server.active_asr_status
                 self.model_var.set("Ready")
                 self._say(f"Speech model ready: {info['model']} ({info['device']}, {info['compute_type']}).")
+                for line in self.server.speed_notes():
+                    self._say(line)
                 wanted = self.settings.auto_clean and preferences.load().get("offer_grammar_download", True)
                 if wanted and not self.start_minimized and not model_folder(self.settings.models_dir).exists():
                     self.root.after(200, self._offer_grammar_download)
@@ -602,7 +606,8 @@ class MedDictateTrayApp:
 
     def run(self) -> None:
         self._start_tray_icon()
-        self._say("Loading the speech model. The first time, it downloads about 300 MB.")
+        self._say("Loading the speech model. The first time, it downloads about 300 MB "
+                  "and tests whether the processor or the graphics card is faster.")
         if self.start_minimized:
             self.hide_window()
 

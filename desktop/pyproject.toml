@@ -1,6 +1,6 @@
 [project]
 name = "meddictate"
-version = "0.6.0"
+version = "0.7.0"
 description = "Local medical AI dictation server and Windows cursor-typing receiver for clinicians"
 requires-python = ">=3.11,<3.13"
 dependencies = [
@@ -17,6 +17,7 @@ dependencies = [
     "sherpa-onnx>=1.10.0",
     "onnx-asr>=0.7.0",
     "onnxruntime>=1.28.0",
+    "onnxruntime-ep-webgpu>=0.6.0",
     "tokenizers>=0.21.0",
     "huggingface-hub>=0.25.0",
 ]

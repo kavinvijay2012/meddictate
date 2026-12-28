@@ -63,9 +63,19 @@ class ContinuousSpeechChunker:
         return self._speech_frames > 0
 
     def reset(self) -> None:
+        self._likely: bytes | None = None
         self._pending = bytearray()  # partial frame left over from the last feed
         self._preroll.clear()
         self._start_phrase([])
+
+    def likely_phrase(self) -> bytes | None:
+        """The phrase that will be emitted if the pause that just began goes on.
+
+        A phrase leaves out the end of its pause, so its audio is complete about 0.1 s before
+        the pause is long enough to be sure. Transcribing can start then. Each is given once.
+        """
+        likely, self._likely = self._likely, None
+        return likely
 
     def _start_phrase(self, frames: list[tuple[bytes, float]]) -> None:
         """Begin a phrase from carried-over frames (empty means wait for speech)."""
@@ -139,14 +149,23 @@ class ContinuousSpeechChunker:
             needed = cfg.short_utterance_silence_sec
 
         if self._silence_frames >= self._frames(needed):
+            self._likely = None
             return self._commit_at_pause()
+        if self._silence_frames == self._frames(needed) - self._left_out(self._frames(needed)):
+            self._likely = self._join(self._active)
+        elif self._silence_frames == 0:
+            self._likely = None
         if len(self._active) >= self._frames(cfg.max_utterance_sec):
             return self._commit_at_quietest()
         return None
 
+    def _left_out(self, silence_frames: int) -> int:
+        """How much of a pause goes to the next phrase."""
+        return min(silence_frames // 2, self._preroll.maxlen or 0)
+
     def _commit_at_pause(self) -> bytes:
         """Emit the phrase, keeping the end of the pause as pre-roll for the next one."""
-        keep = min(self._silence_frames // 2, self._preroll.maxlen or 0)
+        keep = self._left_out(self._silence_frames)
         cut = len(self._active) - keep
         phrase = self._join(self._active[:cut])
         self._preroll.clear()
