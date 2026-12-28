@@ -9,10 +9,10 @@ from collections.abc import Callable
 from pathlib import Path
 from tkinter import messagebox
 
+from . import theme
 from .clipboard_win import copy_private
 from .note_cleanup import UNCLEAR, NoteCleaner, ensure_model, parse_options
-
-_BG, _PANEL, _TEXT = "#0f172a", "#0b1220", "#e2e8f0"
+from .theme import CANARY, CEIL, CEIL_SOFT, GREY, INK, PINK, SHEET, px
 
 
 class ReviewWindow:
@@ -24,29 +24,30 @@ class ReviewWindow:
 
         self.window = tk.Toplevel(root)
         self.window.title("Clean up note")
-        self.window.geometry("900x560")
-        self.window.minsize(640, 400)
-        self.window.configure(bg=_BG)
+        theme.place_window(self.window, 980, 620, 680, 420)
+        self.window.configure(bg=SHEET)
+        theme.tint_title_bar(self.window)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
 
         self.status = tk.StringVar(value="Getting ready...")
-        tk.Label(self.window, textvariable=self.status, bg=_BG, fg="#cbd5e1", font=("Segoe UI", 10), anchor="w",
-                 justify="left", wraplength=860).pack(fill="x", padx=16, pady=(12, 6))
+        status = tk.Label(self.window, textvariable=self.status, bg=CEIL, fg=INK, font=theme.ui(11), anchor="w",
+                          justify="left", padx=px(24), pady=px(12))
+        status.pack(fill="x")
+        status.bind("<Configure>", lambda e: status.configure(wraplength=max(e.width - px(48), 1)))
 
-        buttons = tk.Frame(self.window, bg=_BG)
-        buttons.pack(side="bottom", fill="x", padx=16, pady=12)
-        self.copy_button = tk.Button(buttons, text="Copy cleaned note", command=self.copy, state="disabled", bg="#0ea5e9",
-                                     fg="white", relief="flat", font=("Segoe UI", 10, "bold"), padx=14, pady=6)
-        self.copy_button.pack(side="left")
-        tk.Button(buttons, text="Close", command=self.close, bg="#334155", fg="#f8fafc", relief="flat",
-                  font=("Segoe UI", 10), padx=14, pady=6).pack(side="right")
+        buttons = tk.Frame(self.window, bg=SHEET)
+        buttons.pack(side="bottom", fill="x", padx=px(24), pady=px(14))
+        self.copy_button = theme.Button(buttons, "Copy cleaned note", self.copy, "main")
+        self.copy_button.set_enabled(False)
+        self.copy_button.pack(side="right")
+        theme.Button(buttons, "Close", self.close).pack(side="right", padx=px(8))
 
-        panes = tk.Frame(self.window, bg=_BG)
-        panes.pack(fill="both", expand=True, padx=16)
+        panes = tk.Frame(self.window, bg=SHEET)
+        panes.pack(fill="both", expand=True, padx=(px(24), px(6)))
         panes.columnconfigure((0, 1), weight=1, uniform="pane")
         panes.rowconfigure(1, weight=1)
         self.before = self._pane(panes, 0, "What you said")
-        self.after = self._pane(panes, 1, "Cleaned up (you can edit this)")
+        self.after = self._pane(panes, 1, "Cleaned up, and yours to edit")
         self.before.insert("1.0", note.strip())
         self.before.configure(state="disabled")
 
@@ -55,14 +56,15 @@ class ReviewWindow:
 
     @staticmethod
     def _pane(parent: tk.Frame, column: int, title: str) -> tk.Text:
-        tk.Label(parent, text=title, bg=_BG, fg="#94a3b8", font=("Segoe UI", 9, "bold"), anchor="w").grid(
-            row=0, column=column, sticky="w", padx=(0 if column == 0 else 8, 0))
-        box = tk.Text(parent, wrap="word", bg=_PANEL, fg=_TEXT, insertbackground=_TEXT, font=("Segoe UI", 11), relief="flat",
-                      padx=12, pady=10, width=10, height=5)
-        box.grid(row=1, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
-        box.tag_configure("changed", background="#14532d")
-        box.tag_configure("kept", background="#713f12")
-        box.tag_configure("unclear", background="#7f1d1d", underline=True)
+        left = 0 if column == 0 else px(20)
+        tk.Label(parent, text=title, bg=SHEET, fg=GREY if column == 0 else INK, font=theme.strong(11), anchor="w").grid(
+            row=0, column=column, sticky="w", padx=(left, 0), pady=(px(16), px(6)))
+        frame, box = theme.scrolling_text(parent, theme.note(13), fg=GREY if column == 0 else INK)
+        frame.grid(row=1, column=column, sticky="nsew", padx=(left, 0))
+        box.tag_configure("changed", background=CEIL_SOFT)
+        box.tag_configure("kept", background=PINK)
+        box.tag_configure("unclear", background=CANARY, underline=True)
+        box.tag_raise("sel")
         return box
 
     def _work(self, note: str) -> None:
@@ -110,13 +112,13 @@ class ReviewWindow:
                 self.after.insert("end", (" " if index else ""))
                 self.after.insert("end", sentence.after, tag)
         marks = self._link_marks()
-        parts = [f"{changed} sentence{'s' * (changed != 1)} changed (green)."]
+        parts = [f"{changed} sentence{'s' * (changed != 1)} changed (blue)."]
         if kept:
-            parts.append(f"{kept} left as dictated because the fix might have changed a fact (yellow).")
+            parts.append(f"{kept} left as dictated because the fix might have changed a fact (pink).")
         if marks:
-            parts.append(f"{marks} unclear (red): click to choose.")
+            parts.append(f"{marks} unclear (yellow): click to choose.")
         self.status.set(" ".join(parts) + " Read it all before you use it.")
-        self.copy_button.configure(state="normal")
+        self.copy_button.set_enabled(True)
 
     def _link_marks(self) -> int:
         self.after.tag_remove("unclear", "1.0", "end")
@@ -130,7 +132,7 @@ class ReviewWindow:
         spot = len(self.after.get("1.0", self.after.index(f"@{event.x},{event.y}")))
         match = next((m for m in UNCLEAR.finditer(self.after.get("1.0", "end-1c")) if m.start() <= spot < m.end()), None)
         if match:
-            menu = tk.Menu(self.window, tearoff=False)
+            menu = tk.Menu(self.window, tearoff=False, font=theme.ui(11))
             for option in self._ranked.get(match[0]) or parse_options(match[0]):
                 menu.add_command(label=option, command=lambda o=option: self.resolve(match.start(), match.end(), o))
             menu.add_separator()

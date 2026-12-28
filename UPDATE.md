@@ -1,6 +1,14 @@
 # MedDictate — Release & Update Log
 
-## v0.5.0 (Current)
+## v0.6.0 (Current)
+- **New look** for the PC window, phone page, note clean-up window and updater. The dictated note comes first, and red only ever means the microphone is live.
+- **Safer updates:** the updater finds the latest GitHub release itself, shows your version and the new one, checks the download's fingerprint before installing, and keeps the previous version as `MedDictate.exe.bak`. It asks before closing MedDictate.
+
+**To get the new updater,** download `MedDictateUpdater.exe` once from the release page. The old one still works, but without these checks.
+
+**Please note:** the new phone page was tested in a desktop browser at phone size, not yet on a real iPhone. Always read the note before signing it.
+
+## v0.5.0
 **After updating:** the first start downloads the new speech model (about 300 MB). It then offers a one-time 1.6 GB download for automatic grammar, which is optional and works best with 16 GB of memory. Pick your specialty once in the window; MedDictate now remembers it.
 
 - **New speech model:** Cohere Transcribe 2 Nano is the default. It was better on medical words than Parakeet in our tests. Parakeet is still in the Model list.

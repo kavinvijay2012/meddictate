@@ -651,71 +651,113 @@ _PHONE_LIVE_HTML = """<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>MedDictate Live</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#9dabd8" />
+  <title>MedDictate</title>
   <style>
+    /* Same palette as theme.py: a ceil blue frame, a white note, red only while the mic is live */
+    :root { --ceil: #9dabd8; --soft: #c9d2ec; --pale: #e6eaf6; --ink: #18214a; --ink-soft: #2f3a6b; --grey: #5b6488; --canary: #ffe372; --live: #c22f2a; }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 0; padding: 1rem; background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
-    .container { max-width: 520px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; flex: 1; gap: 0.9rem; }
-    .header { display: flex; justify-content: space-between; align-items: center; }
-    .badge { display: inline-flex; align-items: center; gap: 0.45rem; background: #1e293b; padding: 0.45rem 0.85rem; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: #f59e0b; }
-    .dot.ok { background: #22c55e; }
-    .dot.live { background: #ef4444; box-shadow: 0 0 10px #ef4444; }
-    select { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 10px; padding: 0.45rem 0.7rem; font-size: 0.9rem; }
-    .feed { flex: 1; background: #0b1220; border: 1px solid #1e293b; border-radius: 16px; padding: 1rem; overflow-y: auto; min-height: 190px; max-height: 44vh; display: flex; flex-direction: column; gap: 0.6rem; }
-    .entry { background: #1e293b; border-radius: 12px; padding: 0.75rem 0.9rem; font-size: 1rem; line-height: 1.45; }
-    .meta { font-size: 0.75rem; color: #94a3b8; margin-top: 0.25rem; display: flex; justify-content: space-between; }
-    .hint { color: #64748b; font-size: 0.92rem; text-align: center; margin: auto; }
-    .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
-    .quick button { background: #1e293b; color: #e2e8f0; border: 1px solid #334155; border-radius: 12px; padding: 0.7rem; font-size: 0.92rem; font-weight: 600; cursor: pointer; }
-    .mic-wrap { display: flex; flex-direction: column; align-items: center; gap: 0.6rem; padding: 0.6rem 0 0.8rem; }
-    #micBtn { width: 112px; height: 112px; border-radius: 50%; border: none; background: #0ea5e9; color: white; font-size: 1rem; font-weight: 700; cursor: pointer; box-shadow: 0 0 0 10px rgba(14,165,233,0.18); transition: transform 0.1s, background 0.15s; }
-    #micBtn.live { background: #ef4444; box-shadow: 0 0 0 14px rgba(239,68,68,0.28); }
-    .sub { color: #94a3b8; font-size: 0.85rem; text-align: center; }
-    .ignored { color: #64748b; font-size: 0.8rem; text-align: center; }
-    #setup { position: fixed; inset: 0; background: #0f172a; display: none; flex-direction: column; justify-content: center; gap: 1.1rem; padding: 1.4rem; overflow-y: auto; }
+    body { margin: 0; background: var(--ceil); color: var(--ink); font: 1rem/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+    button, select { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+    button:disabled { cursor: default; }
+    :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+    .page { height: 100vh; height: 100dvh; max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; }
+
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: calc(0.7rem + env(safe-area-inset-top)) 1rem 0.7rem; }
+    .status { display: flex; align-items: center; gap: 0.55rem; font-weight: 650; }
+    .dot { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--ink); }
+    .dot.ok { background: var(--ink); }
+    .dot.live { background: var(--live); border-color: var(--live); }
+    .top select { min-height: 44px; max-width: 48%; padding: 0 0.7rem; border-radius: 10px; background: var(--soft); }
+
+    .note { flex: 1; min-height: 0; overflow-y: auto; background: #fff; padding: 1.3rem 1.25rem; overflow-wrap: anywhere; }
+    .entry { margin-bottom: 1rem; }
+    .words { font: 1.2rem/1.5 ui-serif, Cambria, serif; font-variant-numeric: lining-nums; white-space: pre-wrap; }
+    .words mark { background: var(--canary); color: inherit; border-radius: 3px; padding: 0 0.15em; }
+    .meta, .notice { color: var(--grey); font-size: 0.9rem; }
+    .notice { margin-bottom: 1rem; }
+    .intro h1 { margin: 0 0 0.5rem; font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+    .intro p { margin: 0 0 0.7rem; color: var(--grey); max-width: 34em; }
+
+    .dock { padding: 0.7rem 1rem calc(0.5rem + env(safe-area-inset-bottom)); display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+    .dock > .wide { grid-column: 1 / -1; }
+    #level { display: block; width: 100%; height: 34px; }
+    #subText { text-align: center; color: var(--ink-soft); font-size: 0.95rem; min-height: 1.4em; }
+    .quiet { min-height: 48px; border-radius: 10px; background: var(--soft); font-weight: 600; }
+    .main { min-height: 72px; border-radius: 16px; background: var(--ink); color: #fff; font-size: 1.25rem; font-weight: 650; }
+    .main.live { background: var(--live); }
+    .main:active, .quiet:active { transform: scale(0.985); }
+    .main:disabled { opacity: 0.5; }
+    .text { min-height: 44px; padding: 0; background: none; font-size: 0.95rem; white-space: nowrap; }
+    .text:disabled { color: var(--ink-soft); }
+
+    #setup { position: fixed; inset: 0; background: var(--ceil); display: none; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
     #setup.open { display: flex; }
-    #setupCount { color: #94a3b8; font-size: 0.9rem; text-align: center; }
-    #setupText { font-size: 1.5rem; line-height: 1.4; font-weight: 600; text-align: center; }
-    #setupList { font-size: 0.85rem; color: #cbd5e1; line-height: 1.5; }
-    #setup button { border: none; border-radius: 14px; padding: 1rem; font-size: 1.05rem; font-weight: 700; color: white; background: #0ea5e9; }
-    #setup button.plain { background: #1e293b; }
-    #setup button:disabled { opacity: 0.45; }
+    #setup > * { width: 100%; max-width: 640px; margin: 0 auto; }
+    #setupCount { padding: 1rem 1.25rem; min-height: 3.4rem; font-weight: 650; }
+    .setup-sheet { flex: 1; min-height: 0; overflow-y: auto; background: #fff; padding: 1.6rem 1.25rem; }
+    #setupText { font: 1.7rem/1.4 ui-serif, Cambria, serif; font-variant-numeric: lining-nums; }
+    #setupText.message { font: 650 1.35rem/1.35 -apple-system, "Segoe UI", sans-serif; }
+    #setupList { margin-top: 1rem; color: var(--grey); line-height: 1.6; }
+    #setupTimer { height: 6px; margin-top: 1.5rem; border-radius: 3px; background: var(--pale); display: none; }
+    #setupTimer.run { display: block; }
+    #setupTimer::after { content: ""; display: block; height: 100%; border-radius: 3px; background: var(--ink); transform-origin: left; }
+    #setupTimer.run::after { animation: fill 5.5s linear both; }
+    @keyframes fill { from { transform: scaleX(0); } }
+    .setup-buttons { display: grid; gap: 0.6rem; padding: 0.8rem 1rem; }
+
+    /* A phone on its side: the note on the left, the controls on the right */
+    @media (orientation: landscape) and (max-height: 520px) {
+      .page { max-width: none; display: grid; grid-template: auto 1fr / 1fr 300px; padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+      .top { grid-column: 2; padding-top: 0.6rem; font-size: 0.9rem; }
+      .note { grid-column: 1; grid-row: 1 / 3; }
+      .dock { grid-column: 2; align-content: end; gap: 0.35rem 0.6rem; overflow-y: auto; }
+      .main { min-height: 56px; }
+      #level { height: 22px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .main:active, .quiet:active { transform: none; } }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="header">
-      <div class="badge"><span class="dot" id="dot"></span><span id="statusText">Connecting...</span></div>
-      <select id="spec">
+  <div class="page">
+    <header class="top">
+      <div class="status" role="status"><span class="dot" id="dot"></span><span id="statusText">Connecting</span></div>
+      <select id="spec" aria-label="Specialty">
 __SPECIALTY_OPTIONS__
       </select>
-    </div>
+    </header>
 
-    <div class="feed" id="feed">
-      <div class="hint" id="hint">Tap <b>LIVE</b> once and start speaking naturally.<br/>MedDictate types on your PC as you talk — no need to press stop.</div>
-    </div>
+    <main class="note" id="feed">
+      <div class="intro" id="hint">
+        <h1>Click where the text should go on your PC, then start dictating.</h1>
+        <p>Talk naturally and pause when you like. Each phrase is typed on the PC and shown here.</p>
+        <p>Say "period", "comma" or "new line" when you want one.</p>
+      </div>
+    </main>
 
-    <div class="quick">
-      <button onclick="sendCmd('newline')">↵ New Line</button>
-      <button onclick="sendCmd('new_paragraph')">¶ Paragraph</button>
-      <button id="setupBtn">Voice setup (1 min)</button>
-      <button id="filterBtn" disabled>Noise filter: off</button>
-    </div>
-
-    <div class="mic-wrap">
-      <button id="micBtn">START<br/>LIVE</button>
-      <div class="sub" id="subText">Tap once to start continuous dictation</div>
+    <div class="dock">
+      <canvas id="level" class="wide" aria-hidden="true"></canvas>
+      <div id="subText" class="wide" role="status"></div>
+      <button class="quiet" onclick="sendCmd('newline')">New line</button>
+      <button class="quiet" onclick="sendCmd('new_paragraph')">New paragraph</button>
+      <button id="micBtn" class="main wide" disabled>Start dictating</button>
+      <button id="setupBtn" class="text">Voice setup (1 min)</button>
+      <button id="filterBtn" class="text" disabled>Noise filter: off</button>
     </div>
   </div>
 
-  <div id="setup">
+  <div id="setup" role="dialog" aria-modal="true" aria-label="Voice setup">
     <div id="setupCount"></div>
-    <div id="setupText"></div>
-    <div id="setupList"></div>
-    <button id="setupNext">Next</button>
-    <button id="setupClose" class="plain">Cancel</button>
+    <div class="setup-sheet">
+      <div id="setupText" aria-live="polite"></div>
+      <div id="setupTimer"></div>
+      <div id="setupList"></div>
+    </div>
+    <div class="setup-buttons">
+      <button id="setupNext" class="main">Next</button>
+      <button id="setupClose" class="quiet">Cancel</button>
+    </div>
   </div>
 
 <script>
@@ -739,18 +781,68 @@ __SPECIALTY_OPTIONS__
   const filterBtn = document.getElementById('filterBtn');
   let hasSetup = false, filterOn = false, inSetup = false, steps = [], step = 0, stepTimer;
 
+  const setupTimer = document.getElementById('setupTimer');
+  const level = document.getElementById('level');
+  const READY = 'Tap once. It keeps listening until you stop it.';
+  subText.textContent = READY;
+
   let ws, live = false, audioCtx, processor, source, stream;
+
+  function showStatus(kind, text) {
+    dot.className = 'dot ' + kind;
+    statusText.textContent = text;
+    micBtn.disabled = !live && !kind;
+  }
+
+  // Newest at the bottom, like the note itself, unless the reader has scrolled back
+  function addToFeed(node) {
+    const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+    hint.remove();
+    feed.append(node);
+    if (atEnd) feed.scrollTop = feed.scrollHeight;
+  }
+
+  function addNotice(text) {
+    const note = document.createElement('div');
+    note.className = 'notice';
+    note.textContent = text;
+    addToFeed(note);
+  }
+
+  // The microphone's real loudness, so it is plain to see that it hears you
+  const levels = [];
+  function drawLevel(samples) {
+    const ratio = window.devicePixelRatio || 1;
+    const width = level.clientWidth, height = level.clientHeight, gap = 6;
+    if (samples) {
+      let sum = 0;
+      for (const s of samples) sum += s * s;
+      levels.push(Math.min(1, Math.sqrt(Math.sqrt(sum / samples.length)) * 1.8));
+    }
+    const count = Math.floor(width / gap);
+    while (levels.length > count) levels.shift();
+    level.width = width * ratio; level.height = height * ratio;
+    const ctx = level.getContext('2d');
+    ctx.scale(ratio, ratio);
+    ctx.fillStyle = '#18214a';
+    for (let i = 0; i < count; i++) {
+      const loud = levels[levels.length - count + i] || 0;
+      const bar = Math.max(3, loud * height);
+      ctx.globalAlpha = loud ? 1 : 0.35;
+      ctx.fillRect(i * gap + 1, (height - bar) / 2, 3, bar);
+    }
+  }
+  window.addEventListener('resize', () => drawLevel());
+  drawLevel();
 
   function connect() {
     ws = new WebSocket(wsUrl);
     ws.onopen = () => {
-      dot.className = 'dot ok';
-      statusText.textContent = 'Connected to PC';
+      showStatus(live ? 'live' : 'ok', live ? 'Listening' : 'Connected to your PC');
     };
     ws.onclose = () => {
       if (inSetup) endSetup('The connection dropped. Please try again.');
-      dot.className = 'dot';
-      statusText.textContent = 'Reconnecting...';
+      showStatus('', 'Reconnecting');
       setTimeout(connect, 1500);
     };
     ws.onmessage = (e) => {
@@ -762,34 +854,31 @@ __SPECIALTY_OPTIONS__
       if (msg.type === 'setup_failed') endSetup(msg.message);
       if (msg.type === 'setup_done') {
         hasSetup = true; showFilter(true);
-        endSetup('Done! The noise filter is on.');
+        endSetup('Voice setup finished. The noise filter is on.');
         setupList.innerHTML = 'I understood ' + msg.understood + '% of the words.' + msg.phrases.map(p => '<br/>• ' + escapeHtml(p.heard)).join('');
       }
       if (msg.type === 'correction') {
-        const note = document.createElement('div');
-        note.className = msg.ok ? 'entry' : 'ignored';
-        note.textContent = msg.ok ? 'Corrected to: ' + msg.word : msg.message;
-        feed.prepend(note);
+        addNotice(msg.ok ? 'Corrected to: ' + msg.word : msg.message);
       }
       if (msg.type === 'ignored') {
-        if (feed.firstChild && feed.firstChild.className === 'ignored') return;
-        const note = document.createElement('div');
-        note.className = 'ignored';
-        note.textContent = 'Ignored a sound (' + msg.reason + '). If that was you, say it again louder.';
-        feed.prepend(note);
+        const last = feed.lastElementChild;
+        if (last && last.dataset.ignored) return;
+        addNotice('Ignored a sound (' + msg.reason + '). If that was you, say it again louder.');
+        feed.lastElementChild.dataset.ignored = '1';
       }
       if (msg.type === 'status') {
-        if (msg.state === 'listening') { dot.className = 'dot live'; statusText.textContent = 'Listening live...'; }
-        else if (msg.state === 'transcribing') { dot.className = 'dot live'; statusText.textContent = 'Typing on PC...'; }
-        else { dot.className = 'dot ok'; statusText.textContent = 'Connected to PC'; }
+        if (msg.state === 'listening') showStatus('live', 'Listening');
+        else if (msg.state === 'transcribing') showStatus('live', 'Transcribing');
+        else showStatus('ok', 'Connected to your PC');
       }
       if (msg.type === 'transcript' && msg.formatted) {
-        if (hint) hint.remove();
         const div = document.createElement('div');
         div.className = 'entry';
+        const words = escapeHtml(msg.formatted).replace(/[[]unclear:[^\\]]*\\]/g, '<mark>$&</mark>');
         const said = msg.said ? `<div class="meta">You said: ${escapeHtml(msg.said)}</div>` : '';
-        div.innerHTML = `<div>${escapeHtml(msg.formatted)}</div>${said}<div class="meta"><span>${msg.typed ? 'Typed on PC' : 'Logged'}</span><span>${Math.round(msg.inference_ms)} ms</span></div>`;
-        feed.prepend(div);
+        const untyped = msg.typed ? '' : '<div class="meta">Not typed: typing is paused on the PC</div>';
+        div.innerHTML = `<div class="words">${words}</div>${said}${untyped}`;
+        addToFeed(div);
       }
     };
   }
@@ -828,6 +917,7 @@ __SPECIALTY_OPTIONS__
   function showFilter(on) {
     filterOn = !!on;
     filterBtn.disabled = !hasSetup || live;
+    setupBtn.disabled = live;
     filterBtn.textContent = 'Noise filter: ' + (filterOn ? 'on' : 'off');
   }
 
@@ -845,8 +935,10 @@ __SPECIALTY_OPTIONS__
     source = audioCtx.createMediaStreamSource(stream);
     processor = audioCtx.createScriptProcessor(1024, 1, 1);
     processor.onaudioprocess = (ev) => {
+      const samples = ev.inputBuffer.getChannelData(0);
+      if (live) drawLevel(samples);
       if (!sending() || !ws || ws.readyState !== 1) return;
-      ws.send(floatToInt16(downsampleTo16k(ev.inputBuffer.getChannelData(0), audioCtx.sampleRate)));
+      ws.send(floatToInt16(downsampleTo16k(samples, audioCtx.sampleRate)));
     };
     source.connect(processor);
     processor.connect(audioCtx.destination);
@@ -865,7 +957,7 @@ __SPECIALTY_OPTIONS__
     try {
       await openMic(true, () => inSetup);
     } catch (err) {
-      subText.textContent = 'Mic error: ' + err.message;
+      subText.textContent = 'The microphone did not start: ' + err.message;
       return;
     }
     inSetup = true;
@@ -879,7 +971,9 @@ __SPECIALTY_OPTIONS__
     const s = steps[step];
     const titles = { room: 'Listen to the room', say: 'Read this in your normal voice', quiet: 'Now say this one quietly' };
     setupCount.textContent = titles[s.kind] + ' (' + (step + 1) + ' of ' + steps.length + ')';
+    setupText.className = s.kind === 'room' ? 'message' : '';
     setupText.textContent = s.text;
+    setupTimer.className = s.kind === 'room' ? 'run' : '';
     setupNext.style.display = s.kind === 'room' ? 'none' : '';
     setupNext.disabled = true;
     setupNext.textContent = step === steps.length - 1 ? 'Finish' : 'Next';
@@ -897,6 +991,7 @@ __SPECIALTY_OPTIONS__
     }
     setupNext.style.display = 'none';
     setupCount.textContent = '';
+    setupText.className = 'message';
     setupText.textContent = 'Checking...';
     ws.send(JSON.stringify({ type: 'setup_finish' }));
     await closeMic();
@@ -908,6 +1003,8 @@ __SPECIALTY_OPTIONS__
     clearTimeout(stepTimer);
     closeMic();
     setupCount.textContent = '';
+    setupText.className = 'message';
+    setupTimer.className = '';
     setupText.textContent = message;
     setupNext.style.display = 'none';
     setupClose.textContent = 'Close';
@@ -923,23 +1020,25 @@ __SPECIALTY_OPTIONS__
       try {
         await openMic(filterOn, () => live);
       } catch (err) {
-        subText.textContent = 'Mic error: ' + err.message;
+        subText.textContent = 'The microphone did not start: ' + err.message;
         return;
       }
       ws.send(JSON.stringify({ type: 'start', mode: 'continuous' }));
       live = true;
       showFilter(filterOn);
       micBtn.classList.add('live');
-      micBtn.innerHTML = 'LIVE<br/>(TAP STOP)';
-      subText.textContent = 'Speak naturally. Say "correct word" to fix the last unclear word.';
+      micBtn.textContent = 'Stop dictating';
+      subText.textContent = 'Say "correct word" to fix the last unclear word.';
     } else {
       live = false;
       await closeMic();
       showFilter(filterOn);
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'stop' }));
       micBtn.classList.remove('live');
-      micBtn.innerHTML = 'START<br/>LIVE';
-      subText.textContent = 'Tap once to start continuous dictation';
+      micBtn.textContent = 'Start dictating';
+      subText.textContent = READY;
+      levels.length = 0;
+      drawLevel();
     }
   };
 </script>
