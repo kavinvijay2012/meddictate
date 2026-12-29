@@ -1,6 +1,6 @@
 [project]
 name = "meddictate"
-version = "0.7.0"
+version = "0.8.0"
 description = "Local medical AI dictation server and Windows cursor-typing receiver for clinicians"
 requires-python = ">=3.11,<3.13"
 dependencies = [

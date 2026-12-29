@@ -11,8 +11,12 @@ import re
 from pathlib import Path
 
 from .endocrine_words import ENDO_ALL
+from .nephrology_words import NEPH_ALL
 from .sound_match import SoundMatcher, is_ordinary
 from .specialty_vocab import SPECIALTY_PACKS
+
+# Full word lists that get a bonus when the clinician picks that specialty
+FOCUS_WORDS = {"endocrinology": ENDO_ALL, "nephrology": NEPH_ALL}
 
 # Common multi-word & phonetic ASR mishearings of tricky clinical terms
 PHONETIC_FIXES: dict[str, str] = {
@@ -229,7 +233,7 @@ class MedicalVocabCorrector:
 
     def in_focus(self, term: str) -> bool:
         """True when the term belongs to the specialty the clinician picked."""
-        return self.specialty == "endocrinology" and term in ENDO_ALL
+        return term in FOCUS_WORDS.get(self.specialty, ())
 
     def correct(self, text: str) -> str:
         if not text:

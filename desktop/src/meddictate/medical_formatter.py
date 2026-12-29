@@ -38,6 +38,8 @@ MEDICAL_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(\d{1,2}(?::\d{2})?)\s*([ap])\.?\s?m\b\.?(?=\s+[a-z])", re.IGNORECASE), lambda m: f"{m[1]} {m[2].upper()}M"),
     (re.compile(r"\b(\d{1,2}(?::\d{2})?)\s*([ap])\.?\s?m\b", re.IGNORECASE), lambda m: f"{m[1]} {m[2].upper()}M"),
     (re.compile(r"\b(?<!hemoglobin )a[ -]?1[ -]?c\b", re.IGNORECASE), "A1c"),
+    # One word split in two, unless it is a list of labs ("urine protein uric acid")
+    (re.compile(r"\bprotein uric\b(?! acid)", re.IGNORECASE), "proteinuric"),
     (re.compile(r"\bone unit\b", re.IGNORECASE), "1 unit"),
     (re.compile(r"\b([tz])[ -]score (of|is|was) (?:minus|negative) (?=\d)", re.IGNORECASE), lambda m: f"{m[1].upper()}-score {m[2]} -"),
     (re.compile(r"\b(\d+(?:\.\d+)?)\s+milligrams?\b", re.IGNORECASE), r"\1 mg"),

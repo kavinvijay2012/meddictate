@@ -16,8 +16,9 @@ import numpy as np
 from .common_words import COMMON_WORDS
 from .endocrine_words import ENDO_BRANDS, ENDO_DRUGS, ENDO_NAMES, ENDO_TERMS
 from .medical_words import APP_DRUGS, OTHER_DRUGS, OTHER_TERMS, PROPER_NAMES
+from .nephrology_words import NEPH_BRANDS, NEPH_DRUGS, NEPH_NAMES, NEPH_TERMS
 
-CAPITALIZED = PROPER_NAMES | ENDO_BRANDS | ENDO_NAMES
+CAPITALIZED = PROPER_NAMES | ENDO_BRANDS | ENDO_NAMES | NEPH_BRANDS | NEPH_NAMES
 
 _SOUNDS = [
     (r"[^a-z]", ""), (r"ph", "f"), (r"gh", "g"), (r"rh", "r"), (r"^x", "z"), (r"^p(?=[nst])", ""), (r"^(?:gn|kn)", "n"),
@@ -114,7 +115,8 @@ class SoundMatcher:
         self._spelling = custom_words
         self.known = {t.lower() for t in terms} | set(custom_words) | OTHER_DRUGS | OTHER_TERMS
         self.known |= ENDO_DRUGS | ENDO_BRANDS | ENDO_NAMES | ENDO_TERMS
-        self._drugs = APP_DRUGS | OTHER_DRUGS | ENDO_DRUGS | ENDO_BRANDS | set(custom_words)
+        self.known |= NEPH_DRUGS | NEPH_BRANDS | NEPH_NAMES | NEPH_TERMS
+        self._drugs = APP_DRUGS | OTHER_DRUGS | ENDO_DRUGS | ENDO_BRANDS | NEPH_DRUGS | NEPH_BRANDS | set(custom_words)
         self._words = sorted(self.known)
         self._keys = [sound_key(word) for word in self._words]
         self._lengths = np.array([len(key) for key in self._keys])

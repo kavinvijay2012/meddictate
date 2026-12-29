@@ -36,6 +36,15 @@ PHRASES = {
         "We will repeat the blood work in three months.",
         "Please call the office if anything gets worse.",
     ],
+    "nephrology": [
+        "The patient is here today for a kidney follow up.",
+        "Her creatinine has been stable since the last visit.",
+        "Continue furosemide in the morning and sevelamer with meals.",
+        "She has dialysis three times a week.",
+        "He denies leg swelling, nausea, and shortness of breath.",
+        "The kidney ultrasound shows no blockage.",
+        "We will repeat the blood work in three months.",
+    ],
     "endocrinology": [
         "The patient is here today for a diabetes follow up.",
         "Her blood sugar has been high in the morning.",

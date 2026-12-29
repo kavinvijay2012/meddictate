@@ -1,6 +1,11 @@
 # MedDictate — Release & Update Log
 
-## v0.7.0 (Current)
+## v0.8.0 (Current)
+- **Nephrology:** knows about 1,200 kidney words (drugs, brands, conditions, lab, dialysis and transplant terms) and checks misheard ones against the sound. Choose **nephrology** as the specialty. In a test with two computer voices, 77% of 70 difficult words were typed correctly, up from 39%; another 8% were offered as `[unclear: ...]`.
+
+**Please note:** this was measured with computer voices, not real clinicians. Some brand names are still misheard as everyday words (Fragmin as "fragment"). Always read the note before signing it.
+
+## v0.7.0
 **After updating:** the first start takes about half a minute longer than usual, once, while it tests the speed of this PC.
 
 - **Uses the graphics card when it is faster:** on first start MedDictate times each model on the processor and the graphics card, and remembers the faster one until the hardware changes. The window shows the result. If the graphics card fails or gives a different result, the processor is used.
